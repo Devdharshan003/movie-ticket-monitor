@@ -50,16 +50,13 @@ export class PlaywrightDetector implements IDetector {
 
       const page = await context.newPage();
 
-      // Block images, fonts, media, & analytics to make checks super fast in Docker
+      // Block unnecessary heavy media assets
       await page.route('**/*.{png,jpg,jpeg,svg,woff,woff2,css,mp4,gif}', (route) => route.abort());
 
-      // Navigate to target URL with robust timeout
-      console.log(`[Playwright Cloud] Navigating to: ${target.booking_url}`);
-      await page.goto(target.booking_url, { waitUntil: 'commit', timeout: 25000 }).catch(() => {
-        // Proceed even if networkidle didn't complete
-      });
+      console.log(`[Playwright Cloud] Inspecting live page: ${target.booking_url}`);
+      await page.goto(target.booking_url, { waitUntil: 'domcontentloaded', timeout: 25000 }).catch(() => {});
 
-      // Wait 1.5 seconds for DOM content to settle
+      // Wait 1.5s for dynamic showtime pills to render
       await page.waitForTimeout(1500);
 
       const pageTitle = (await page.title().catch(() => '')) || 'Booking Page';
@@ -69,34 +66,39 @@ export class PlaywrightDetector implements IDetector {
           const bodyText = document.body ? document.body.innerText || '' : '';
           const lowerBody = bodyText.toLowerCase();
 
-          // 1. Check if theatre is present on page
-          const hasTheatre =
-            lowerBody.includes(theatreName.toLowerCase()) ||
-            (theatreName.toLowerCase().includes('pvr') && lowerBody.includes('pvr')) ||
-            (theatreName.toLowerCase().includes('inox') && lowerBody.includes('inox'));
+          // Exclude unlisted, coming soon, or notify me pages
+          if (lowerBody.includes('coming soon') || lowerBody.includes('notify me') || lowerBody.includes('page not found')) {
+            return { isAvailable: false, reason: 'Page status is Coming Soon or Unlisted' };
+          }
 
-          // 2. Check for "Coming Soon", "Notify Me", or "Sold Out"
-          const isComingSoon = lowerBody.includes('coming soon') || lowerBody.includes('notify me');
+          // Search for specific venue container or showtime elements on page
+          const venueContainers = Array.from(
+            document.querySelectorAll('.venue-card, .cinema-name, .showtime-pill, .showtime-btn, .time-cell, a[href*="seat-layout"], .showtime')
+          );
 
-          // 3. Find active booking / seat selection buttons
-          const clickableElements = Array.from(document.querySelectorAll('button, a, div[role="button"], span'));
-          const activeBookingBtn = clickableElements.find((el) => {
+          // Check if showtime pills / seat selection buttons exist for target theatre
+          const hasBookablePills = venueContainers.some((el) => {
             const text = (el.textContent || '').toLowerCase();
-            const isBookText =
-              text.includes('book') ||
-              text.includes('select seats') ||
-              text.includes('showtime') ||
-              text.includes(auditorium.toLowerCase());
-            const isNotDisabled = !(el as HTMLButtonElement).disabled && !el.classList.contains('disabled');
-            return isBookText && isNotDisabled;
+            const parentText = (el.parentElement?.textContent || '').toLowerCase();
+            const matchesTheatre = parentText.includes(theatreName.toLowerCase()) || text.includes(theatreName.toLowerCase());
+            const isClickable = !(el as HTMLButtonElement).disabled && !el.classList.contains('disabled');
+            return matchesTheatre && isClickable;
           });
 
-          const isAvailable = Boolean(hasTheatre && !isComingSoon && activeBookingBtn);
+          // Also check for direct seat layout links / select seats buttons inside venue section
+          const allButtons = Array.from(document.querySelectorAll('button, a, div[role="button"]'));
+          const bookButton = allButtons.find((btn) => {
+            const text = (btn.textContent || '').toLowerCase();
+            const isBook = text.includes('select seats') || text.includes('book tickets');
+            const isEnabled = !(btn as HTMLButtonElement).disabled && !btn.classList.contains('disabled');
+            return isBook && isEnabled;
+          });
+
+          const isAvailable = Boolean(hasBookablePills || (lowerBody.includes(theatreName.toLowerCase()) && bookButton));
 
           return {
-            hasTheatre,
-            isComingSoon,
             isAvailable,
+            reason: isAvailable ? 'Active showtime button found for theatre' : 'Theatre listed but showtime booking is closed',
           };
         },
         { theatreName: target.theatre_name, auditorium: target.auditorium }
@@ -105,20 +107,11 @@ export class PlaywrightDetector implements IDetector {
       const latencyMs = Date.now() - startTime;
       await context.close();
 
-      let details = `Rendered page "${pageTitle}". `;
-      if (evaluation.isAvailable) {
-        details += `TICKETS LIVE for ${target.theatre_name}! Active seat selection button detected.`;
-      } else if (evaluation.isComingSoon) {
-        details += `Theatre detected, status is 'Coming Soon' / Not open yet.`;
-      } else {
-        details += `Page rendered. Show listed but booking is not open yet.`;
-      }
-
       return {
         available: evaluation.isAvailable,
         modeUsed: 'playwright',
         latencyMs,
-        details,
+        details: `Rendered "${pageTitle}". ${evaluation.reason}`,
       };
     } catch (error: any) {
       if (context) {
