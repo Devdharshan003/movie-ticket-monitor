@@ -21,7 +21,6 @@ export class PlaywrightDetector implements IDetector {
     let browser;
     let context;
     try {
-      // Launch isolated browser per check cycle to prevent browser context collisions
       browser = await chromium.launch({
         headless: true,
         args: [
@@ -47,12 +46,14 @@ export class PlaywrightDetector implements IDetector {
 
       const page = await context.newPage();
 
-      // Block heavy media
+      // Block unnecessary heavy media assets
       await page.route('**/*.{png,jpg,jpeg,svg,woff,woff2,css,mp4,gif}', (route) => route.abort());
 
+      console.log(`[Playwright Cloud] Inspecting live showtimes: ${target.booking_url}`);
       await page.goto(target.booking_url, { waitUntil: 'domcontentloaded', timeout: 20000 }).catch(() => {});
 
-      await page.waitForTimeout(1000);
+      // Wait 1.5 seconds for showtime pills to render
+      await page.waitForTimeout(1500);
 
       const pageTitle = (await page.title().catch(() => '')) || 'Booking Page';
 
@@ -61,41 +62,56 @@ export class PlaywrightDetector implements IDetector {
           const bodyText = document.body ? document.body.innerText || '' : '';
           const lowerBody = bodyText.toLowerCase();
 
-          // If Cloudflare bot challenge was hit, report unlisted/protected so fallback executes
+          // 1. Check if page returned Cloudflare bot challenge
           if (lowerBody.includes('attention required') || lowerBody.includes('cloudflare') || lowerBody.includes('just a moment')) {
             return { isAvailable: false, isCloudflare: true, reason: 'Cloudflare Bot Protection' };
           }
 
+          // 2. Check for Coming Soon or Notify Me
           if (lowerBody.includes('coming soon') || lowerBody.includes('notify me') || lowerBody.includes('page not found')) {
-            return { isAvailable: false, isCloudflare: false, reason: 'Status is Coming Soon' };
+            return { isAvailable: false, isCloudflare: false, reason: 'Status is Coming Soon or Unlisted' };
           }
 
-          const venueContainers = Array.from(
-            document.querySelectorAll('.venue-card, .cinema-name, .showtime-pill, .showtime-btn, .time-cell, a[href*="seat-layout"], .showtime')
+          // 3. Find theatre section container matching requested theatre name
+          // PVR & BookMyShow render theatre cards as blocks (e.g., .cinema-name, .venue-card, .list-item, div)
+          const allElements = Array.from(document.querySelectorAll('div, section, li, article'));
+          
+          const targetTheatreBlock = allElements.find((el) => {
+            const headingText = (el.querySelector('h1, h2, h3, h4, .cinema-name, .venue-name, a')?.textContent || '').toLowerCase();
+            return headingText.includes(theatreName.toLowerCase()) || 
+                   (theatreName.toLowerCase().includes('pvr') && headingText.includes('pvr') && headingText.includes('vr')) ||
+                   (theatreName.toLowerCase().includes('inox') && headingText.includes('inox') && headingText.includes('marina'));
+          });
+
+          // 4. Search for active showtime pills (time boxes like 09:00 AM, 12:30 PM, PXL, BIG PIX)
+          const searchScope = targetTheatreBlock || document.body;
+          const showtimePills = Array.from(
+            searchScope.querySelectorAll('a, button, div[class*="showtime"], div[class*="time"], div[class*="pill"], .time-cell, .showtime-btn')
           );
 
-          const hasBookablePills = venueContainers.some((el) => {
-            const text = (el.textContent || '').toLowerCase();
-            const parentText = (el.parentElement?.textContent || '').toLowerCase();
-            const matchesTheatre = parentText.includes(theatreName.toLowerCase()) || text.includes(theatreName.toLowerCase());
-            const isClickable = !(el as HTMLButtonElement).disabled && !el.classList.contains('disabled');
-            return matchesTheatre && isClickable;
+          const activeShowtime = showtimePills.find((pill) => {
+            const text = (pill.textContent || '').trim().toLowerCase();
+            
+            // Check if pill contains time pattern (e.g. 09:00 AM, 12:30 PM, or screen format PXL / BIG PIX / 3D)
+            const hasTimeOrFormat = /\d{1,2}:\d{2}/.test(text) || text.includes('pxl') || text.includes('big pix') || text.includes('3d') || text.includes('imax');
+            
+            // Check if element is active (not disabled, not sold-out class, not grayed out)
+            const isNotDisabled = !(pill as HTMLButtonElement).disabled && 
+                                  !pill.classList.contains('disabled') && 
+                                  !pill.classList.contains('sold-out') &&
+                                  !pill.classList.contains('lapsed');
+
+            return hasTimeOrFormat && isNotDisabled;
           });
 
-          const allButtons = Array.from(document.querySelectorAll('button, a, div[role="button"]'));
-          const bookButton = allButtons.find((btn) => {
-            const text = (btn.textContent || '').toLowerCase();
-            const isBook = text.includes('select seats') || text.includes('book tickets');
-            const isEnabled = !(btn as HTMLButtonElement).disabled && !btn.classList.contains('disabled');
-            return isBook && isEnabled;
-          });
-
-          const isAvailable = Boolean(hasBookablePills || (lowerBody.includes(theatreName.toLowerCase()) && bookButton));
+          const isAvailable = Boolean(activeShowtime);
 
           return {
             isAvailable,
             isCloudflare: false,
-            reason: isAvailable ? 'Active showtime button found' : 'Show listed but booking closed',
+            reason: isAvailable
+              ? `Active showtime pill detected for ${theatreName}`
+              : `Theatre '${theatreName}' found on page, but showtime pills are not active/bookable yet.`,
           };
         },
         { theatreName: target.theatre_name, auditorium: target.auditorium }
@@ -110,7 +126,7 @@ export class PlaywrightDetector implements IDetector {
           available: false,
           modeUsed: 'playwright',
           latencyMs,
-          details: `Rendered "${pageTitle}". Cloudflare bot challenge hit; switching to API detector.`,
+          details: `Rendered "${pageTitle}". Cloudflare bot challenge hit; retrying.`,
           error: 'Cloudflare Challenge',
         };
       }
