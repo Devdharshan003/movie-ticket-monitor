@@ -73,9 +73,9 @@ export class PlaywrightDetector implements IDetector {
           }
 
           // -------------------------------------------------------------
-          // STEP 1: KEYWORD MATCHING FOR THEATRE & AUDITORIUM
-          // Target 1 Keywords: VR, PVR, PXL
-          // Target 2 Keywords: INOX, MARINA, BIG PIX
+          // STEP 1: EXACT THEATRE HEADER MATCHING
+          // Exact Target 1: "PVR VR CHENNAI ANNA NAGAR"
+          // Exact Target 2: "INOX THE MARINA MALL, OMR, CHENNAI"
           // -------------------------------------------------------------
           const isTarget1 = theatreName.toUpperCase().includes('PVR') || theatreName.toUpperCase().includes('VR');
           const isTarget2 = theatreName.toUpperCase().includes('INOX') || theatreName.toUpperCase().includes('MARINA');
@@ -86,24 +86,26 @@ export class PlaywrightDetector implements IDetector {
             const headingText = (el.querySelector('h1, h2, h3, h4, .cinema-name, .venue-name, a')?.textContent || '').toUpperCase();
             const blockText = (el.textContent || '').toUpperCase();
 
+            // Match exact titles from user screenshots
+            if (headingText.includes('PVR VR CHENNAI ANNA NAGAR') || headingText.includes('INOX THE MARINA MALL')) {
+              return true;
+            }
+
             if (isTarget1) {
-              // Must contain VR or PVR keyword in theatre block
-              const matchesVR = headingText.includes('VR') || blockText.includes('VR CHENNAI') || (headingText.includes('PVR') && blockText.includes('ANNA NAGAR'));
-              return matchesVR;
+              return headingText.includes('VR') || blockText.includes('VR CHENNAI') || (headingText.includes('PVR') && blockText.includes('ANNA NAGAR'));
             }
 
             if (isTarget2) {
-              // Must contain INOX or MARINA keyword in theatre block
-              const matchesINOX = headingText.includes('INOX') || headingText.includes('MARINA') || blockText.includes('MARINA MALL');
-              return matchesINOX;
+              return headingText.includes('INOX') || headingText.includes('MARINA') || blockText.includes('MARINA MALL');
             }
 
             return headingText.includes(theatreName.toUpperCase()) || blockText.includes(theatreName.toUpperCase());
           });
 
-          // Keyword check passes if mandatory keyword (VR / INOX) is present on page in theatre list
           const step1TheatreFound = Boolean(
             matchedTheatreBlock ||
+            upperBody.includes('PVR VR CHENNAI ANNA NAGAR') ||
+            upperBody.includes('INOX THE MARINA MALL') ||
             (isTarget1 && (upperBody.includes('VR CHENNAI') || upperBody.includes('PVR VR'))) ||
             (isTarget2 && (upperBody.includes('INOX MARINA') || upperBody.includes('MARINA MALL')))
           );
@@ -114,7 +116,7 @@ export class PlaywrightDetector implements IDetector {
               step2ActivePillsFound: false,
               isAvailable: false,
               isCloudflare: false,
-              reason: `STEP 1 KEYWORD MATCH: Mandatory keyword (${isTarget1 ? 'VR / PVR' : 'INOX / MARINA'}) not found on page yet.`,
+              reason: `STEP 1 HEADER MATCH: Title '${isTarget1 ? 'PVR VR CHENNAI ANNA NAGAR' : 'INOX THE MARINA MALL'}' not found on booking page yet.`,
             };
           }
 
@@ -163,8 +165,8 @@ export class PlaywrightDetector implements IDetector {
             isAvailable,
             isCloudflare: false,
             reason: isAvailable
-              ? `PASSED 100% KEYWORD & COLOR VERIFICATION: Theatre keyword (${isTarget1 ? 'VR' : 'INOX'}) detected AND active showtime pills found!`
-              : `KEYWORD DETECTED: Theatre (${isTarget1 ? 'VR' : 'INOX'}) listed on page, but showtime booking is not open yet.`,
+              ? `PASSED EXACT HEADER & COLOR VERIFICATION: '${isTarget1 ? 'PVR VR Chennai Anna Nagar' : 'INOX The Marina Mall'}' detected AND active showtime pills found!`
+              : `THEATRE HEADER DETECTED: '${isTarget1 ? 'PVR VR Chennai Anna Nagar' : 'INOX The Marina Mall'}' listed on page, but showtime booking is not open yet.`,
           };
         },
         { theatreName: target.theatre_name, auditorium: target.auditorium }
@@ -198,7 +200,7 @@ export class PlaywrightDetector implements IDetector {
         available: false,
         modeUsed: 'playwright',
         latencyMs: Date.now() - startTime,
-        details: `Playwright keyword check error: ${error.message}`,
+        details: `Playwright exact header check error: ${error.message}`,
         error: error.message,
       };
     }

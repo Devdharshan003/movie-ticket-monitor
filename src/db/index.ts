@@ -69,12 +69,12 @@ if (targetCount === 0) {
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, NULL, ?)
   `);
 
-  // Target 1: PVR VR Chennai, Anna Nagar (PXL)
+  // Target 1: PVR VR Chennai Anna Nagar (PXL)
   insertStmt.run(
     'target-pvr-vr-chennai',
     'Spider-Man: Brand New Day',
     'Chennai',
-    'PVR VR Chennai, Anna Nagar',
+    'PVR VR Chennai Anna Nagar',
     'PXL',
     '2026-08-30',
     1,
@@ -85,12 +85,12 @@ if (targetCount === 0) {
     now
   );
 
-  // Target 2: INOX Marina Mall, OMR (BIG PIX)
+  // Target 2: INOX The Marina Mall, OMR, Chennai (BIG PIX)
   insertStmt.run(
     'target-inox-marina-mall',
     'Spider-Man: Brand New Day',
     'Chennai',
-    'INOX Marina Mall, OMR',
+    'INOX The Marina Mall, OMR, Chennai',
     'BIG PIX',
     '2026-08-30',
     2,
