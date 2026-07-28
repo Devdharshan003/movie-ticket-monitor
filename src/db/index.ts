@@ -61,30 +61,57 @@ db.exec(`
 const now = new Date().toISOString();
 
 const defaultTargets = [
+  // 30 July 2026 Targets
   {
-    id: 'target-pvr-vr-chennai-aug30',
+    id: 'target-pvr-vr-chennai-jul30',
     movie_name: 'Spider-Man: Brand New Day',
     city: 'Chennai',
     theatre_name: 'PVR VR Chennai Anna Nagar',
     auditorium: 'PXL',
-    show_date: '2026-08-30',
+    show_date: '2026-07-30',
     priority: 1,
     detection_mode: 'playwright',
     booking_url: 'https://www.pvrcinemas.com/moviesessions/Chennai/SPIDERMAN-BRAND-NEW-DAY/35294',
     phone_number: config.NOTIFY_PHONE_NUMBER,
   },
   {
-    id: 'target-inox-marina-mall-aug30',
+    id: 'target-inox-marina-mall-jul30',
     movie_name: 'Spider-Man: Brand New Day',
     city: 'Chennai',
     theatre_name: 'INOX The Marina Mall, OMR, Chennai',
     auditorium: 'BIG PIX',
-    show_date: '2026-08-30',
+    show_date: '2026-07-30',
     priority: 2,
     detection_mode: 'playwright',
-    booking_url: 'https://in.bookmyshow.com/movies/chennai/spider-man-brand-new-day/buytickets/ET00505581/20260830?etCodes=*&language=english&refEventCode=ET00505581',
+    booking_url: 'https://in.bookmyshow.com/movies/chennai/spider-man-brand-new-day/buytickets/ET00505581/20260730?etCodes=*&language=english&refEventCode=ET00505581',
     phone_number: config.NOTIFY_PHONE_NUMBER,
   },
+  // 31 July 2026 Targets
+  {
+    id: 'target-pvr-vr-chennai-jul31',
+    movie_name: 'Spider-Man: Brand New Day',
+    city: 'Chennai',
+    theatre_name: 'PVR VR Chennai Anna Nagar',
+    auditorium: 'PXL',
+    show_date: '2026-07-31',
+    priority: 1,
+    detection_mode: 'playwright',
+    booking_url: 'https://www.pvrcinemas.com/moviesessions/Chennai/SPIDERMAN-BRAND-NEW-DAY/35294',
+    phone_number: config.NOTIFY_PHONE_NUMBER,
+  },
+  {
+    id: 'target-inox-marina-mall-jul31',
+    movie_name: 'Spider-Man: Brand New Day',
+    city: 'Chennai',
+    theatre_name: 'INOX The Marina Mall, OMR, Chennai',
+    auditorium: 'BIG PIX',
+    show_date: '2026-07-31',
+    priority: 2,
+    detection_mode: 'playwright',
+    booking_url: 'https://in.bookmyshow.com/movies/chennai/spider-man-brand-new-day/buytickets/ET00505581/20260731?etCodes=*&language=english&refEventCode=ET00505581',
+    phone_number: config.NOTIFY_PHONE_NUMBER,
+  },
+  // 1 August 2026 Targets
   {
     id: 'target-pvr-vr-chennai-aug01',
     movie_name: 'Spider-Man: Brand New Day',
