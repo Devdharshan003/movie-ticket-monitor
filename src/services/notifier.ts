@@ -6,7 +6,7 @@ import { Target, NotificationRepository } from '../db/index.js';
 export class NotifierService {
   private getTwilioClient(): twilio.Twilio | null {
     if (config.SIMULATION_MODE) return null;
-    
+
     const sid = (config.TWILIO_ACCOUNT_SID || '').trim();
     const token = (config.TWILIO_AUTH_TOKEN || '').trim();
 
@@ -90,7 +90,8 @@ export class NotifierService {
 
           break;
         } catch (error: any) {
-          console.error(`[Notifier] Twilio Voice Call attempt ${attempt} failed: ${error.message}`);
+          const errDetail = `Code: ${error.code || 'N/A'}, Status: ${error.status || 'N/A'}, Message: ${error.message}`;
+          console.error(`[Notifier] Twilio Voice Call attempt ${attempt} failed: ${errDetail}`);
 
           NotificationRepository.add({
             target_id: target.id,
@@ -98,7 +99,7 @@ export class NotifierService {
             attempt_number: attempt,
             status: 'failed',
             sent_at: now,
-            details: `Call error: ${error.message}`,
+            details: errDetail,
           });
 
           if (attempt < maxAttempts) {
@@ -149,14 +150,16 @@ export class NotifierService {
           details: `Twilio SMS SID: ${msg.sid}`,
         });
       } catch (error: any) {
-        console.error(`[Notifier] Twilio SMS failed: ${error.message}`);
+        const errDetail = `Code: ${error.code || 'N/A'}, Status: ${error.status || 'N/A'}, Message: ${error.message}`;
+        console.error(`[Notifier] Twilio SMS failed: ${errDetail}`);
+
         NotificationRepository.add({
           target_id: target.id,
           channel: 'sms',
           attempt_number: 1,
           status: 'failed',
           sent_at: now,
-          details: `SMS error: ${error.message}`,
+          details: errDetail,
         });
       }
     }
