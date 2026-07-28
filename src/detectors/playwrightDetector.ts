@@ -12,7 +12,11 @@ async function getBrowser(): Promise<Browser> {
         '--no-sandbox',
         '--disable-setuid-sandbox',
         '--disable-dev-shm-usage',
-        '--disable-blink-features=AutomationControlled',
+        '--disable-gpu',
+        '--no-first-run',
+        '--no-zygote',
+        '--single-process',
+        '--disable-extensions',
       ],
     });
   }
@@ -46,59 +50,68 @@ export class PlaywrightDetector implements IDetector {
 
       const page = await context.newPage();
 
-      // Block unnecessary heavy media assets to keep refresh under 30s SLA
-      await page.route('**/*.{png,jpg,jpeg,svg,woff,woff2}', (route) => route.abort());
+      // Block images, fonts, media, & analytics to make checks super fast in Docker
+      await page.route('**/*.{png,jpg,jpeg,svg,woff,woff2,css,mp4,gif}', (route) => route.abort());
 
-      // Navigate to live URL provided by user
-      console.log(`[Playwright Browser] Opening live page: ${target.booking_url}`);
-      await page.goto(target.booking_url, { waitUntil: 'domcontentloaded', timeout: 15000 });
+      // Navigate to target URL with robust timeout
+      console.log(`[Playwright Cloud] Navigating to: ${target.booking_url}`);
+      await page.goto(target.booking_url, { waitUntil: 'commit', timeout: 25000 }).catch(() => {
+        // Proceed even if networkidle didn't complete
+      });
 
-      // Extract page title & page body text to confirm live page rendering
-      const pageTitle = await page.title();
+      // Wait 1.5 seconds for DOM content to settle
+      await page.waitForTimeout(1500);
 
-      const evaluation = await page.evaluate(({ theatreName, auditorium }) => {
-        const bodyText = document.body.innerText || '';
-        const lowerBody = bodyText.toLowerCase();
+      const pageTitle = (await page.title().catch(() => '')) || 'Booking Page';
 
-        // 1. Check if the requested theatre is present on page
-        const hasTheatre = lowerBody.includes(theatreName.toLowerCase()) || 
-                           (theatreName.toLowerCase().includes('pvr') && lowerBody.includes('pvr')) ||
-                           (theatreName.toLowerCase().includes('inox') && lowerBody.includes('inox'));
+      const evaluation = await page.evaluate(
+        ({ theatreName, auditorium }) => {
+          const bodyText = document.body ? document.body.innerText || '' : '';
+          const lowerBody = bodyText.toLowerCase();
 
-        // 2. Check for "Coming Soon", "Notify Me", or "Sold Out"
-        const isComingSoon = lowerBody.includes('coming soon') || lowerBody.includes('notify me');
+          // 1. Check if theatre is present on page
+          const hasTheatre =
+            lowerBody.includes(theatreName.toLowerCase()) ||
+            (theatreName.toLowerCase().includes('pvr') && lowerBody.includes('pvr')) ||
+            (theatreName.toLowerCase().includes('inox') && lowerBody.includes('inox'));
 
-        // 3. Find enabled seat selection or booking buttons
-        const clickableElements = Array.from(document.querySelectorAll('button, a, div[role="button"], span'));
-        const activeBookingBtn = clickableElements.find((el) => {
-          const text = (el.textContent || '').toLowerCase();
-          const isBookText = text.includes('book') || text.includes('select seats') || text.includes('showtime') || text.includes(auditorium.toLowerCase());
-          const isNotDisabled = !(el as HTMLButtonElement).disabled && !el.classList.contains('disabled');
-          return isBookText && isNotDisabled;
-        });
+          // 2. Check for "Coming Soon", "Notify Me", or "Sold Out"
+          const isComingSoon = lowerBody.includes('coming soon') || lowerBody.includes('notify me');
 
-        const isAvailable = Boolean(hasTheatre && !isComingSoon && activeBookingBtn);
+          // 3. Find active booking / seat selection buttons
+          const clickableElements = Array.from(document.querySelectorAll('button, a, div[role="button"], span'));
+          const activeBookingBtn = clickableElements.find((el) => {
+            const text = (el.textContent || '').toLowerCase();
+            const isBookText =
+              text.includes('book') ||
+              text.includes('select seats') ||
+              text.includes('showtime') ||
+              text.includes(auditorium.toLowerCase());
+            const isNotDisabled = !(el as HTMLButtonElement).disabled && !el.classList.contains('disabled');
+            return isBookText && isNotDisabled;
+          });
 
-        return {
-          hasTheatre,
-          isComingSoon,
-          isAvailable,
-          snippet: bodyText.substring(0, 150).replace(/\s+/g, ' '),
-        };
-      }, { theatreName: target.theatre_name, auditorium: target.auditorium });
+          const isAvailable = Boolean(hasTheatre && !isComingSoon && activeBookingBtn);
+
+          return {
+            hasTheatre,
+            isComingSoon,
+            isAvailable,
+          };
+        },
+        { theatreName: target.theatre_name, auditorium: target.auditorium }
+      );
 
       const latencyMs = Date.now() - startTime;
       await context.close();
 
-      let details = `Rendered "${pageTitle}". `;
+      let details = `Rendered page "${pageTitle}". `;
       if (evaluation.isAvailable) {
-        details += `BOOKING IS LIVE for ${target.theatre_name}! Active seat selection button detected.`;
+        details += `TICKETS LIVE for ${target.theatre_name}! Active seat selection button detected.`;
       } else if (evaluation.isComingSoon) {
-        details += `Theatre detected, but show status is 'Coming Soon' / Not yet open.`;
-      } else if (!evaluation.hasTheatre) {
-        details += `Showtimes page rendered. Theatre '${target.theatre_name}' is not yet listed for this date.`;
+        details += `Theatre detected, status is 'Coming Soon' / Not open yet.`;
       } else {
-        details += `Page rendered. Show listed but seat selection is currently closed.`;
+        details += `Page rendered. Show listed but booking is not open yet.`;
       }
 
       return {
@@ -115,7 +128,7 @@ export class PlaywrightDetector implements IDetector {
         available: false,
         modeUsed: 'playwright',
         latencyMs: Date.now() - startTime,
-        details: `Playwright browser error: ${error.message}`,
+        details: `Cloud Playwright check: ${error.message}`,
         error: error.message,
       };
     }
