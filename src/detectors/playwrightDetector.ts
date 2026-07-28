@@ -60,6 +60,7 @@ export class PlaywrightDetector implements IDetector {
       const evaluation = await page.evaluate(
         ({ theatreName, auditorium }) => {
           const bodyText = document.body ? document.body.innerText || '' : '';
+          const upperBody = bodyText.toUpperCase();
           const lowerBody = bodyText.toLowerCase();
 
           // 0. Cloudflare / Unlisted check
@@ -68,30 +69,44 @@ export class PlaywrightDetector implements IDetector {
           }
 
           if (lowerBody.includes('coming soon') || lowerBody.includes('notify me') || lowerBody.includes('page not found')) {
-            return { step1TheatreFound: false, step2ActivePillsFound: false, isAvailable: false, isCloudflare: false, reason: 'Page status is Coming Soon or Unlisted' };
+            return { step1TheatreFound: false, step2ActivePillsFound: false, isAvailable: false, isCloudflare: false, reason: 'Status is Coming Soon or Unlisted' };
           }
 
           // -------------------------------------------------------------
-          // STEP 1 VERIFICATION: Check if Theatre Name & Auditorium exist on page
+          // STEP 1: KEYWORD MATCHING FOR THEATRE & AUDITORIUM
+          // Target 1 Keywords: VR, PVR, PXL
+          // Target 2 Keywords: INOX, MARINA, BIG PIX
           // -------------------------------------------------------------
-          const targetLower = theatreName.toLowerCase();
-          const auditoriumLower = auditorium.toLowerCase();
+          const isTarget1 = theatreName.toUpperCase().includes('PVR') || theatreName.toUpperCase().includes('VR');
+          const isTarget2 = theatreName.toUpperCase().includes('INOX') || theatreName.toUpperCase().includes('MARINA');
 
-          // Search all DOM elements for theatre title header or block
-          const allBlocks = Array.from(document.querySelectorAll('div, section, li, article, .venue-card, .cinema-name'));
-          
-          const theatreContainer = allBlocks.find((el) => {
-            const text = (el.textContent || '').toLowerCase();
-            const headingText = (el.querySelector('h1, h2, h3, h4, .cinema-name, .venue-name, a')?.textContent || '').toLowerCase();
-            
-            const matchesPVR = targetLower.includes('pvr') && (headingText.includes('vr') || text.includes('vr chennai'));
-            const matchesINOX = targetLower.includes('inox') && (headingText.includes('marina') || text.includes('marina mall'));
-            const matchesDirect = headingText.includes(targetLower) || text.includes(targetLower);
+          const allElements = Array.from(document.querySelectorAll('div, section, li, article, .venue-card, .cinema-name'));
 
-            return matchesPVR || matchesINOX || matchesDirect;
+          const matchedTheatreBlock = allElements.find((el) => {
+            const headingText = (el.querySelector('h1, h2, h3, h4, .cinema-name, .venue-name, a')?.textContent || '').toUpperCase();
+            const blockText = (el.textContent || '').toUpperCase();
+
+            if (isTarget1) {
+              // Must contain VR or PVR keyword in theatre block
+              const matchesVR = headingText.includes('VR') || blockText.includes('VR CHENNAI') || (headingText.includes('PVR') && blockText.includes('ANNA NAGAR'));
+              return matchesVR;
+            }
+
+            if (isTarget2) {
+              // Must contain INOX or MARINA keyword in theatre block
+              const matchesINOX = headingText.includes('INOX') || headingText.includes('MARINA') || blockText.includes('MARINA MALL');
+              return matchesINOX;
+            }
+
+            return headingText.includes(theatreName.toUpperCase()) || blockText.includes(theatreName.toUpperCase());
           });
 
-          const step1TheatreFound = Boolean(theatreContainer || lowerBody.includes(targetLower) || (targetLower.includes('pvr') && lowerBody.includes('vr chennai')) || (targetLower.includes('inox') && lowerBody.includes('marina mall')));
+          // Keyword check passes if mandatory keyword (VR / INOX) is present on page in theatre list
+          const step1TheatreFound = Boolean(
+            matchedTheatreBlock ||
+            (isTarget1 && (upperBody.includes('VR CHENNAI') || upperBody.includes('PVR VR'))) ||
+            (isTarget2 && (upperBody.includes('INOX MARINA') || upperBody.includes('MARINA MALL')))
+          );
 
           if (!step1TheatreFound) {
             return {
@@ -99,25 +114,24 @@ export class PlaywrightDetector implements IDetector {
               step2ActivePillsFound: false,
               isAvailable: false,
               isCloudflare: false,
-              reason: `STEP 1 FAILED: Theatre '${theatreName}' is not yet listed on the booking page.`,
+              reason: `STEP 1 KEYWORD MATCH: Mandatory keyword (${isTarget1 ? 'VR / PVR' : 'INOX / MARINA'}) not found on page yet.`,
             };
           }
 
           // -------------------------------------------------------------
-          // STEP 2 VERIFICATION: Color / Active Showtime Pill Validation
-          // (Green = Available, Yellow = Filling Fast; Ignore Red / Lapsed / Disabled)
+          // STEP 2: GREEN/YELLOW COLOR & ACTIVE SHOWTIME PILL VALIDATION
           // -------------------------------------------------------------
-          const searchScope = theatreContainer || document.body;
+          const searchScope = matchedTheatreBlock || document.body;
           const showtimePills = Array.from(
             searchScope.querySelectorAll('a, button, div[class*="showtime"], div[class*="time"], div[class*="pill"], .time-cell, .showtime-btn')
           );
 
           const step2ActivePillsFound = showtimePills.some((pill) => {
-            const text = (pill.textContent || '').trim().toLowerCase();
+            const text = (pill.textContent || '').trim().toUpperCase();
             const classList = Array.from(pill.classList).join(' ').toLowerCase();
             const style = (pill.getAttribute('style') || '').toLowerCase();
 
-            // Check if element is disabled, lapsed, or sold-out (Red/Grayish)
+            // Exclude disabled, sold-out, or lapsed pills (Red/Grayish)
             const isDisabled = (pill as HTMLButtonElement).disabled || 
                                classList.includes('disabled') || 
                                classList.includes('sold-out') || 
@@ -126,22 +140,21 @@ export class PlaywrightDetector implements IDetector {
 
             if (isDisabled) return false;
 
-            // Confirm element is active (contains showtime time, format tag like PXL/BIG PIX, or green/yellow color indicator)
-            const isGreenOrYellowPill = classList.includes('available') || 
-                                         classList.includes('filling-fast') || 
-                                         classList.includes('green') || 
-                                         classList.includes('yellow') || 
-                                         style.includes('green') || 
-                                         style.includes('yellow') || 
-                                         style.includes('09:00') ||
-                                         /\d{1,2}:\d{2}/.test(text) ||
-                                         text.includes('pxl') ||
-                                         text.includes('big pix');
+            // Confirm active showtime pill (contains time format, PXL / BIG PIX tag, or green/yellow color styling)
+            const isGreenOrYellow = classList.includes('available') || 
+                                    classList.includes('filling-fast') || 
+                                    classList.includes('green') || 
+                                    classList.includes('yellow') || 
+                                    style.includes('green') || 
+                                    style.includes('yellow') || 
+                                    /\d{1,2}:\d{2}/.test(text) ||
+                                    text.includes('PXL') ||
+                                    text.includes('BIG PIX') ||
+                                    text.includes('3D');
 
-            return isGreenOrYellowPill;
+            return isGreenOrYellow;
           });
 
-          // Final Availability Decision: Both Step 1 (Theatre Listed) & Step 2 (Active Showtime Pills) must pass
           const isAvailable = step1TheatreFound && step2ActivePillsFound;
 
           return {
@@ -150,8 +163,8 @@ export class PlaywrightDetector implements IDetector {
             isAvailable,
             isCloudflare: false,
             reason: isAvailable
-              ? `PASSED 2-STEP VERIFICATION: Theatre '${theatreName}' (${auditorium}) is listed AND active green/yellow showtime pills detected!`
-              : `STEP 1 PASSED: Theatre '${theatreName}' is listed, but showtime pills are not active/bookable yet.`,
+              ? `PASSED 100% KEYWORD & COLOR VERIFICATION: Theatre keyword (${isTarget1 ? 'VR' : 'INOX'}) detected AND active showtime pills found!`
+              : `KEYWORD DETECTED: Theatre (${isTarget1 ? 'VR' : 'INOX'}) listed on page, but showtime booking is not open yet.`,
           };
         },
         { theatreName: target.theatre_name, auditorium: target.auditorium }
@@ -185,7 +198,7 @@ export class PlaywrightDetector implements IDetector {
         available: false,
         modeUsed: 'playwright',
         latencyMs: Date.now() - startTime,
-        details: `Playwright 2-step check error: ${error.message}`,
+        details: `Playwright keyword check error: ${error.message}`,
         error: error.message,
       };
     }
