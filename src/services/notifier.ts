@@ -3,16 +3,23 @@ import nodemailer from 'nodemailer';
 import { config } from '../config.js';
 import { Target, NotificationRepository } from '../db/index.js';
 
-let twilioClient: twilio.Twilio | null = null;
-if (!config.SIMULATION_MODE && config.TWILIO_ACCOUNT_SID && config.TWILIO_AUTH_TOKEN && !config.TWILIO_ACCOUNT_SID.startsWith('AC_MOCK')) {
-  try {
-    twilioClient = twilio(config.TWILIO_ACCOUNT_SID, config.TWILIO_AUTH_TOKEN);
-  } catch (err) {
-    console.warn('[Notifier] Failed to initialize Twilio client, defaulting to simulation mode.');
-  }
-}
-
 export class NotifierService {
+  private getTwilioClient(): twilio.Twilio | null {
+    if (config.SIMULATION_MODE) return null;
+    
+    const sid = (config.TWILIO_ACCOUNT_SID || '').trim();
+    const token = (config.TWILIO_AUTH_TOKEN || '').trim();
+
+    if (!sid || !token || sid.startsWith('AC_MOCK')) return null;
+
+    try {
+      return twilio(sid, token);
+    } catch (err: any) {
+      console.warn('[Notifier] Failed to initialize Twilio client:', err.message);
+      return null;
+    }
+  }
+
   /**
    * Main alert trigger executed immediately upon availability detection.
    * Dispatches Voice Call (with retries), SMS, and Email simultaneously.
@@ -39,6 +46,7 @@ export class NotifierService {
   private async triggerVoiceCallWithRetries(target: Target): Promise<void> {
     const maxAttempts = 3;
     const voiceScript = `Attention. ${target.movie_name} tickets are now available. Theatre: ${target.theatre_name} auditorium ${target.auditorium}. Booking date: ${target.show_date}. Please book your tickets immediately.`;
+    const twilioClient = this.getTwilioClient();
 
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
       const now = new Date().toISOString();
@@ -57,7 +65,6 @@ export class NotifierService {
           details: `Simulated Voice Call successfully completed. Script: "${voiceScript}"`,
         });
 
-        // In simulation mode, 1 successful call simulation is sufficient
         break;
       } else {
         try {
@@ -66,11 +73,11 @@ export class NotifierService {
 
           const call = await twilioClient.calls.create({
             twiml,
-            to: target.phone_number,
-            from: config.TWILIO_FROM_NUMBER,
+            to: target.phone_number.trim(),
+            from: config.TWILIO_FROM_NUMBER.trim(),
           });
 
-          console.log(`[Twilio Call] Initiated SID: ${call.sid}, status: ${call.status}`);
+          console.log(`[Twilio Call SUCCESS] Initiated SID: ${call.sid}, status: ${call.status}`);
 
           NotificationRepository.add({
             target_id: target.id,
@@ -81,10 +88,9 @@ export class NotifierService {
             details: `Twilio Voice Call SID: ${call.sid}, status: ${call.status}`,
           });
 
-          // If call succeeded on attempt, break retry loop
           break;
         } catch (error: any) {
-          console.error(`[Notifier] Twilio Voice Call attempt ${attempt} failed:`, error.message);
+          console.error(`[Notifier] Twilio Voice Call attempt ${attempt} failed: ${error.message}`);
 
           NotificationRepository.add({
             target_id: target.id,
@@ -110,6 +116,7 @@ export class NotifierService {
   async sendSMS(target: Target): Promise<void> {
     const now = new Date().toISOString();
     const smsBody = `🚨 TICKET ALERT! ${target.movie_name} tickets are NOW AVAILABLE at ${target.theatre_name} (${target.auditorium}) for ${target.show_date}!\n\nBook immediately: ${target.booking_url}`;
+    const twilioClient = this.getTwilioClient();
 
     if (config.SIMULATION_MODE || !twilioClient) {
       console.log(`[SIMULATION SMS] To: ${target.phone_number}`);
@@ -127,11 +134,11 @@ export class NotifierService {
       try {
         const msg = await twilioClient.messages.create({
           body: smsBody,
-          to: target.phone_number,
-          from: config.TWILIO_FROM_NUMBER,
+          to: target.phone_number.trim(),
+          from: config.TWILIO_FROM_NUMBER.trim(),
         });
 
-        console.log(`[Twilio SMS] Sent SID: ${msg.sid}`);
+        console.log(`[Twilio SMS SUCCESS] Sent SID: ${msg.sid}`);
 
         NotificationRepository.add({
           target_id: target.id,
@@ -142,7 +149,7 @@ export class NotifierService {
           details: `Twilio SMS SID: ${msg.sid}`,
         });
       } catch (error: any) {
-        console.error(`[Notifier] Twilio SMS failed:`, error.message);
+        console.error(`[Notifier] Twilio SMS failed: ${error.message}`);
         NotificationRepository.add({
           target_id: target.id,
           channel: 'sms',
@@ -207,7 +214,7 @@ export class NotifierService {
           details: `Email sent to ${emailAddr}`,
         });
       } catch (error: any) {
-        console.error(`[Notifier] Email sending failed:`, error.message);
+        console.error(`[Notifier] Email sending failed: ${error.message}`);
         NotificationRepository.add({
           target_id: target.id,
           channel: 'email',
