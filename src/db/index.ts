@@ -104,6 +104,12 @@ if (targetCount === 0) {
   console.log('Seeded initial targets (PVR VR Chennai & INOX Marina Mall).');
 }
 
+// Reset simulated availability flag and restore status to checking on startup when SIMULATION_MODE is false
+if (!config.SIMULATION_MODE) {
+  db.prepare("UPDATE targets SET simulated_available = 0, status = 'checking', notified_at = NULL").run();
+  console.log('[DB] Reset targets to production checking mode.');
+}
+
 export const TargetRepository = {
   getAll(): Target[] {
     return db.prepare('SELECT * FROM targets ORDER BY priority ASC').all() as Target[];
