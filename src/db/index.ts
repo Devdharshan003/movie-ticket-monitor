@@ -58,50 +58,85 @@ db.exec(`
   );
 `);
 
-// Seed default targets from PRD Section 5 if table is empty
-const targetCount = (db.prepare('SELECT COUNT(*) as count FROM targets').get() as { count: number }).count;
+const now = new Date().toISOString();
 
-if (targetCount === 0) {
-  const now = new Date().toISOString();
-  
-  const insertStmt = db.prepare(`
-    INSERT INTO targets (id, movie_name, city, theatre_name, auditorium, show_date, priority, detection_mode, booking_url, phone_number, status, simulated_available, notified_at, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, NULL, ?)
-  `);
+const defaultTargets = [
+  {
+    id: 'target-pvr-vr-chennai-aug30',
+    movie_name: 'Spider-Man: Brand New Day',
+    city: 'Chennai',
+    theatre_name: 'PVR VR Chennai Anna Nagar',
+    auditorium: 'PXL',
+    show_date: '2026-08-30',
+    priority: 1,
+    detection_mode: 'playwright',
+    booking_url: 'https://www.pvrcinemas.com/moviesessions/Chennai/SPIDERMAN-BRAND-NEW-DAY/35294',
+    phone_number: config.NOTIFY_PHONE_NUMBER,
+  },
+  {
+    id: 'target-inox-marina-mall-aug30',
+    movie_name: 'Spider-Man: Brand New Day',
+    city: 'Chennai',
+    theatre_name: 'INOX The Marina Mall, OMR, Chennai',
+    auditorium: 'BIG PIX',
+    show_date: '2026-08-30',
+    priority: 2,
+    detection_mode: 'playwright',
+    booking_url: 'https://in.bookmyshow.com/movies/chennai/spider-man-brand-new-day/buytickets/ET00505581/20260830?etCodes=*&language=english&refEventCode=ET00505581',
+    phone_number: config.NOTIFY_PHONE_NUMBER,
+  },
+  {
+    id: 'target-pvr-vr-chennai-aug01',
+    movie_name: 'Spider-Man: Brand New Day',
+    city: 'Chennai',
+    theatre_name: 'PVR VR Chennai Anna Nagar',
+    auditorium: 'PXL',
+    show_date: '2026-08-01',
+    priority: 1,
+    detection_mode: 'playwright',
+    booking_url: 'https://www.pvrcinemas.com/moviesessions/Chennai/SPIDERMAN-BRAND-NEW-DAY/35294',
+    phone_number: config.NOTIFY_PHONE_NUMBER,
+  },
+  {
+    id: 'target-inox-marina-mall-aug01',
+    movie_name: 'Spider-Man: Brand New Day',
+    city: 'Chennai',
+    theatre_name: 'INOX The Marina Mall, OMR, Chennai',
+    auditorium: 'BIG PIX',
+    show_date: '2026-08-01',
+    priority: 2,
+    detection_mode: 'playwright',
+    booking_url: 'https://in.bookmyshow.com/movies/chennai/spider-man-brand-new-day/buytickets/ET00505581/20260801?etCodes=*&language=english&refEventCode=ET00505581',
+    phone_number: config.NOTIFY_PHONE_NUMBER,
+  },
+];
 
-  // Target 1: PVR VR Chennai Anna Nagar (PXL)
-  insertStmt.run(
-    'target-pvr-vr-chennai',
-    'Spider-Man: Brand New Day',
-    'Chennai',
-    'PVR VR Chennai Anna Nagar',
-    'PXL',
-    '2026-08-30',
-    1,
-    'playwright',
-    'https://www.pvrcinemas.com/moviesessions/Chennai/SPIDERMAN-BRAND-NEW-DAY/35294',
-    config.NOTIFY_PHONE_NUMBER,
-    'checking',
+const insertOrReplaceStmt = db.prepare(`
+  INSERT INTO targets (id, movie_name, city, theatre_name, auditorium, show_date, priority, detection_mode, booking_url, phone_number, status, simulated_available, notified_at, created_at)
+  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'checking', 0, NULL, ?)
+  ON CONFLICT(id) DO UPDATE SET
+    theatre_name=excluded.theatre_name,
+    show_date=excluded.show_date,
+    booking_url=excluded.booking_url,
+    phone_number=excluded.phone_number,
+    status='checking',
+    simulated_available=0
+`);
+
+for (const t of defaultTargets) {
+  insertOrReplaceStmt.run(
+    t.id,
+    t.movie_name,
+    t.city,
+    t.theatre_name,
+    t.auditorium,
+    t.show_date,
+    t.priority,
+    t.detection_mode,
+    t.booking_url,
+    t.phone_number,
     now
   );
-
-  // Target 2: INOX The Marina Mall, OMR, Chennai (BIG PIX)
-  insertStmt.run(
-    'target-inox-marina-mall',
-    'Spider-Man: Brand New Day',
-    'Chennai',
-    'INOX The Marina Mall, OMR, Chennai',
-    'BIG PIX',
-    '2026-08-30',
-    2,
-    'playwright',
-    'https://in.bookmyshow.com/movies/chennai/spider-man-brand-new-day/buytickets/ET00505581/20260730?etCodes=*&language=english&refEventCode=ET00505581',
-    config.NOTIFY_PHONE_NUMBER,
-    'checking',
-    now
-  );
-
-  console.log('Seeded initial targets (PVR VR Chennai & INOX Marina Mall).');
 }
 
 // Reset simulated availability flag and restore status to checking on startup when SIMULATION_MODE is false
